@@ -1,0 +1,24 @@
+{
+  "generated_at": "2026-12-19T13:06:54.741841+00:00",
+  "commit": "5a7a995f",
+  "diagnostic_logd": "diagnostic/build-5a7a995f.logd",
+  "diagnostic_logd_error": null,
+  "message_blocker": null,
+  "chunked": false,
+  "chunk_size_bytes": null,
+  "password": "dd57667688cbb9591554",
+  "decrypt_command": "encryptly unpack diagnostic/build-5a7a995f.logd <outdir> --password dd57667688cbb9591554",
+  "total_modules": 1,
+  "passed": 1,
+  "failed": 0,
+  "modules": [
+    {
+      "name": "compliance",
+      "status": "PASS",
+      "elapsed_seconds": 2.923,
+      "artifact": "/home/runner/work/zeroeye/zeroeye/compliance/build",
+      "output": "Note: ComplianceAuditor.java uses or overrides a deprecated API.\nNote: Recompile with -Xlint:deprecation for details."
+    }
+  ],
+  "pr_note": "Include the encrypted diagnostic logd artifact(s): diagnostic/build-5a7a995f.logd. The encrypted .logd is the required diagnostic content for PR review; this JSON file is metadata. Maintainers may ask you to remove these diagnostic artifacts before merging."
+}
