@@ -16,6 +16,14 @@ import yaml
 
 HTTP_METHODS = {"get", "post", "put", "patch", "delete"}
 DEFAULT_SPEC_PATH = Path(__file__).resolve().parents[1] / "docs" / "openapi" / "v3.yaml"
+_JSON_TYPES: dict[str, tuple[type, ...]] = {
+    "string": (str,),
+    "boolean": (bool,),
+    "integer": (int,),
+    "number": (int, float),
+    "array": (list,),
+    "object": (dict,),
+}
 
 
 @dataclass(frozen=True)
@@ -122,7 +130,7 @@ class MockBackendApiClient:
         if operation is None:
             return MockResponse(404, {"code": 4004, "message": "Resource not found"})
 
-        if payload and payload.get("__force_internal_error__"):
+        if isinstance(payload, Mapping) and payload.get("__force_internal_error__"):
             return MockResponse(500, {"code": 5001, "message": "Internal server error"})
 
         if self._requires_authorization(operation) and not token:
@@ -130,8 +138,20 @@ class MockBackendApiClient:
             return MockResponse(status_code, {"code": 4002, "message": "Authentication required"})
 
         if operation.request_body_required and not payload:
-            status_code = _first_available(operation.responses, (422, 400, 409), default=422)
-            return MockResponse(status_code, {"code": 4001, "message": "Invalid request parameters"})
+            return self._validation_error(
+                operation,
+                [{"field": "body", "message": "A request body is required"}],
+            )
+
+        if payload is not None and not isinstance(payload, Mapping):
+            return self._validation_error(
+                operation,
+                [{"field": "body", "message": "Request body must be a JSON object"}],
+            )
+
+        validation_errors = self._validate_payload(operation, payload)
+        if validation_errors:
+            return self._validation_error(operation, validation_errors)
 
         status_code = min(operation.success_statuses or (200,))
         return MockResponse(
@@ -154,6 +174,64 @@ class MockBackendApiClient:
     @staticmethod
     def _requires_authorization(operation: ApiOperation) -> bool:
         return not operation.path.startswith("/auth/")
+
+    def _validate_payload(
+        self,
+        operation: ApiOperation,
+        payload: Mapping[str, Any] | None,
+    ) -> list[dict[str, str]]:
+        """Return structured contract violations for required fields and JSON types."""
+        if payload is None:
+            if not operation.request_body_required:
+                return []
+            return [{"field": "body", "message": "A request body is required"}]
+
+        errors: list[dict[str, str]] = []
+        for field in operation.required_fields:
+            if field not in payload:
+                errors.append({"field": field, "message": f"Missing required field: {field}"})
+
+        schema = _request_schema(self.spec, operation.path, operation.method)
+        properties = schema.get("properties", {}) if isinstance(schema, Mapping) else {}
+        if not isinstance(properties, Mapping):
+            properties = {}
+        for field, value in payload.items():
+            if field == "__force_internal_error__" or value is None:
+                continue
+            field_schema = properties.get(field)
+            if not isinstance(field_schema, Mapping):
+                continue
+            expected = field_schema.get("type")
+            allowed_types = _JSON_TYPES.get(expected) if isinstance(expected, str) else None
+            if allowed_types is None:
+                continue
+            if isinstance(value, bool) and expected in {"integer", "number"}:
+                valid_type = False
+            else:
+                valid_type = isinstance(value, allowed_types)
+            if not valid_type:
+                errors.append(
+                    {
+                        "field": field,
+                        "message": f"Field {field} must be of type {expected}",
+                    }
+                )
+        return errors
+
+    def _validation_error(
+        self,
+        operation: ApiOperation,
+        errors: list[dict[str, str]],
+    ) -> MockResponse:
+        status_code = _first_available(operation.responses, (422, 400, 409), default=422)
+        return MockResponse(
+            status_code,
+            {
+                "code": 4001,
+                "message": "Invalid request parameters",
+                "errors": errors,
+            },
+        )
 
 
 def _build_operation(
